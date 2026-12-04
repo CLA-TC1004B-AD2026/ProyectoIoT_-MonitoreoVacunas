@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel IoT | Monitoreo Térmico y Acceso</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --border: #334155;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --accent: #38bdf8;
+            --success: #22c55e;
+            --danger: #ef4444;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            padding: 24px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+        header h1 { font-size: 22px; font-weight: 600; }
+        .badge-live {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(34, 197, 94, 0.15);
+            color: var(--success);
+            padding: 6px 14px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .dot {
+            width: 8px; height: 8px;
+            background: var(--success);
+            border-radius: 50%;
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+        /* Tarjetas de Indicadores (Punto 2.6) */
+        .kpis {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        .card h3 {
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--muted);
+            margin-bottom: 10px;
+        }
+        .valor { font-size: 32px; font-weight: 700; color: var(--accent); }
+        .alerta { color: var(--danger) !important; }
+
+        /* Gráfica en tiempo real */
+        .chart-box {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 24px;
+            height: 260px;
+        }
+
+        /* Formulario CRUD */
+        .panel-crud {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px 20px;
+            margin-bottom: 24px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: center;
+        }
+        .panel-crud label { font-size: 14px; color: var(--muted); }
+        input, select {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+        button {
+            border: none;
+            padding: 8px 14px;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 13px;
+            transition: opacity 0.2s;
+        }
+        button:hover { opacity: 0.85; }
+        .btn-primary { background: var(--accent); color: #0f172a; }
+        .btn-edit { background: #334155; color: var(--text); }
+        .btn-del { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
+
+        /* Tabla de datos (Punto 2.5) */
+        .table-wrap {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            overflow-x: auto;
+        }
+        table { width: 100%; border-collapse: collapse; }
+        th, td {
+            padding: 12px 16px;
+            text-align: center;
+            border-bottom: 1px solid var(--border);
+            font-size: 14px;
+        }
+        th {
+            background: rgba(15, 23, 42, 0.6);
+            color: var(--muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 12px;
+        }
+        tr:last-child td { border-bottom: none; }
+        .pill {
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+        }
+        .pill-closed { background: rgba(34, 197, 94, 0.15); color: var(--success); }
+        .pill-open { background: rgba(239, 68, 68, 0.15); color: var(--danger); }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div>
+            <h1>Sistema de Monitoreo IoT</h1>
+            <span style="color: var(--muted); font-size: 13px;">ESP32 · Flask REST API · SQL Server</span>
+        </div>
+        <div class="badge-live"><span class="dot"></span> EN VIVO</div>
+    </header>
+
+    <!-- PUNTO 2.6: 3 Indicadores Analíticos -->
+    <div class="kpis">
+        <div class="card">
+            <h3>Temperatura Promedio (100 lecturas)</h3>
+            <div class="valor" id="ind-promedio">-- °C</div>
+        </div>
+        <div class="card">
+            <h3>Eventos de Apertura</h3>
+            <div class="valor" id="ind-aperturas">--</div>
+        </div>
+        <div class="card">
+            <h3>Tiempo Fuera de Rango (> {{ '%g'|format(limite) }} °C)</h3>
+            <div class="valor" id="ind-fuera">-- %</div>
+        </div>
+    </div>
+
+    <!-- Gráfica en Tiempo Real -->
+    <div class="chart-box">
+        <canvas id="graficaTemp"></canvas>
+    </div>
+
+    <!-- Control Manual CRUD (POST) -->
+    <div class="panel-crud">
+        <strong>Registro Manual (POST):</strong>
+        <label>Temp (°C): <input type="number" step="0.1" id="nueva-temp" value="25.0"></label>
+        <label>Puerta:
+            <select id="nueva-puerta">
+                <option value="0">Cerrada (0)</option>
+                <option value="1">Abierta (1)</option>
+            </select>
+        </label>
+        <button class="btn-primary" onclick="crearManual()">+ Agregar Lectura</button>
+    </div>
+
+    <!-- PUNTO 2.5: Tabla CRUD (GET, PUT, DELETE) -->
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Dispositivo</th>
+                    <th>Temperatura</th>
+                    <th>Estado Puerta</th>
+                    <th>Fecha y Hora</th>
+                    <th>Acciones CRUD</th>
+                </tr>
+            </thead>
+            <tbody id="cuerpo-tabla"></tbody>
+        </table>
+    </div>
+
+    <script>
+        // Configuración inicial de la gráfica
+        const ctx = document.getElementById('graficaTemp').getContext('2d');
+        const chart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Temperatura (°C)',
+                    data: [],
+                    borderColor: '#38bdf8',
+                    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                    borderWidth: 2,
+                    tension: 0.3,
+                    fill: true,
+                    pointRadius: 3
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { labels: { color: '#f8fafc' } } },
+                scales: {
+                    x: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } },
+                    y: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } }
+                }
+            }
+        });
+
+        async function cargarDatos() {
+            const resInd = await fetch("/indicadores");
+            const ind = await resInd.json();
+            document.getElementById("ind-promedio").innerText = `${ind.promedio_temp} °C`;
+            document.getElementById("ind-aperturas").innerText = `${ind.eventos_apertura}`;
+
+            const elFuera = document.getElementById("ind-fuera");
+            elFuera.innerText = `${ind.porcentaje_fuera_rango} %`;
+            elFuera.className = ind.porcentaje_fuera_rango > 0 ? "valor alerta" : "valor";
+
+            const resLec = await fetch("/lecturas");
+            const lista = await resLec.json();
+
+            // Actualizar gráfica en orden cronológico
+            const cronologico = [...lista].reverse();
+            chart.data.labels = cronologico.map(r => r.fecha_hora.split(" ")[1]);
+            chart.data.datasets[0].data = cronologico.map(r => r.temperatura);
+            chart.update('none');
+
+            // Actualizar tabla
+            const tbody = document.getElementById("cuerpo-tabla");
+            tbody.innerHTML = "";
+            lista.forEach(r => {
+                const badge = r.puerta_abierta === 1
+                    ? `<span class="pill pill-open">ABIERTA</span>`
+                    : `<span class="pill pill-closed">CERRADA</span>`;
+                tbody.innerHTML += `
+                    <tr>
+                        <td>#${r.id}</td>
+                        <td>${r.dispositivo_id}</td>
+                        <td><strong>${r.temperatura.toFixed(2)} °C</strong></td>
+                        <td>${badge}</td>
+                        <td style="color: var(--muted)">${r.fecha_hora}</td>
+                        <td>
+                            <button class="btn-edit" onclick="editar(${r.id}, ${r.temperatura})">Editar</button>
+                            <button class="btn-del" onclick="borrar(${r.id})">Eliminar</button>
+                        </td>
+                    </tr>
+                `;
+            });
+        }
+
+        async function crearManual() {
+            const temp = parseFloat(document.getElementById("nueva-temp").value);
+            const puerta = parseInt(document.getElementById("nueva-puerta").value);
+            await fetch("/lecturas", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ temperatura: temp, puerta_abierta: puerta })
+            });
+            cargarDatos();
+        }
+
+        async function editar(id, actual) {
+            const val = prompt(`Nueva temperatura para el registro #${id}:`, actual);
+            if (val === null || val.trim() === "") return;
+            await fetch(`/lecturas/${id}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ temperatura: parseFloat(val) })
+            });
+            cargarDatos();
+        }
+
+        async function borrar(id) {
+            await fetch(`/lecturas/${id}`, { method: "DELETE" });
+            cargarDatos();
+        }
+
+        cargarDatos();
+        setInterval(cargarDatos, 2000);
+    </script>
+</body>
+</html>
